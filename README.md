@@ -6,25 +6,30 @@ subagents see the effort levels each route advertises, including `xhigh` and
 `max`. No per-model list to maintain.
 
 Pi handles authentication, streaming and the model cache. The extension uses
-OpenAI Chat Completions; marv chooses the upstream and handles fallback.
+one provider (`marv`) and OpenAI Chat Completions. The gateway picks upstreams
+and fallbacks. Routes that only speak Anthropic Messages aren't listed. Don't
+rely on native Messages prompt caching or Responses reasoning replay through
+this interface.
 
 ## Install
 
-Tested with Pi 1.10.0 and Node.js 24. From this checkout:
+Target: Pi 1.10.0 and Node.js 22.19 or later. From this checkout:
 
 ```sh
 pi install .
 ```
 
 Configure `providers.marv` in `~/.pi/agent/models.json`. Point `baseUrl` at the
-API root, including `/v1`, not the model-list URL. For example:
+API root, including `/v1`, not the model-list URL. Prefer HTTPS: the API key is
+sent as a bearer token on every request, so a cleartext `http://` URL exposes
+it on the network. `http://` is only appropriate for a local or otherwise
+trusted test gateway. For example:
 
 ```json
 {
   "providers": {
     "marv": {
       "baseUrl": "https://marv.example.com/v1",
-      "api": "openai-completions",
       "apiKey": "$MARV_API_KEY"
     }
   }
@@ -33,6 +38,9 @@ API root, including `/v1`, not the model-list URL. For example:
 
 Use a marv **client** key. Pi's usual credential resolution applies, including
 stored keys and environment references. Keep credentials out of the URL.
+Pi passes the resolved key to discovery, but not `providers.marv.headers`.
+A proxy requiring custom headers on `GET /v1/models` won't work even if chat
+requests succeed.
 
 If you already use `pi-models-discovery`, keep the endpoint and credentials but
 remove `discoverModels` from `providers.marv`. Only one extension should register
@@ -69,7 +77,22 @@ Anthropic `capabilities` field.
   capped at the context window. Prices are unknown, so Pi's zero cost estimates
   are not a billing record. Use `modelOverrides` for local corrections.
 
-On first use, the extension fetches the catalog before Pi selects a model.
+### Fetching, caching and failures
+
+Discovery uses `GET {baseUrl}/models` with a 10-second timeout. Responses over
+5 MiB or marked `has_more: true` are rejected rather than partially applied.
+
+Pi selects the startup model before its first online refresh. If there's no
+matching snapshot, pi-marv tries to populate the cache first, with a separate
+3-second budget. Failure leaves the provider registered. Retry with `/model`
+when the gateway is back. A successful empty list counts as a snapshot.
+
+Set `PI_MARV_PRIME=0` to skip this startup step. In particular, SDK hosts
+with a custom model store should refresh their own runtime before selecting a
+model: the extension factory only has access to Pi's default agent directory.
+`--offline` skips network discovery. Leave `PI_OFFLINE` unset for normal
+operation; Pi's model runtime checks presence, even when the value is `0`.
+
 Subsequent starts can use Pi's `models-store.json`. The TUI refreshes in the
 background and when you open `/model`. A failed refresh leaves the last good
 catalog available. `pi --offline --list-models marv` checks the saved snapshot
