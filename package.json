@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "description": "Discover marv models and their supported thinking levels in Pi",
   "license": "Apache-2.0",
+  "author": "Mike Pastore",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mwpastore/pi-marv.git"
+  },
+  "homepage": "https://github.com/mwpastore/pi-marv#readme",
+  "bugs": {
+    "url": "https://github.com/mwpastore/pi-marv/issues"
+  },
   "type": "module",
   "keywords": ["pi-package", "pi-extension", "marv"],
   "files": ["index.ts", "catalog.ts"],
