@@ -62,3 +62,31 @@ test("invalid and truncated catalogs don't replace a good snapshot", () => {
   }
   assert.deepEqual(parseCatalog({ data: [] }, baseUrl), []);
 });
+
+test("dialect-excluded routes cannot poison ID validation or deduplication", () => {
+  const models = parseCatalog({
+    data: [
+      { id: "virtual/coder", marv_dialects: ["anthropic"] },
+      { marv_dialects: ["anthropic"] },
+      { id: "virtual/coder" },
+      { id: "virtual/coder", marv_dialects: ["anthropic"] },
+    ],
+  }, baseUrl);
+  assert.deepEqual(models.map(m => m.id), ["virtual/coder"]);
+});
+
+test("whitespace-padded IDs are rejected, not rewritten", () => {
+  for (const id of [" virtual/coder", "virtual/coder "]) {
+    assert.throws(() => parseCatalog({ data: [{ id }] }, baseUrl), /marv/);
+  }
+});
+
+test("none-only thinking levels stay off-only with an explicit off-to-none mapping", () => {
+  const onlyNone = model({ thinking_levels: ["none"] });
+  assert.deepEqual(getSupportedThinkingLevels(onlyNone), ["off"]);
+  assert.equal(onlyNone.thinkingLevelMap?.off, "none");
+
+  const explicitReasoning = model({ reasoning: true, thinking_levels: ["none"] });
+  assert.deepEqual(getSupportedThinkingLevels(explicitReasoning), ["off"]);
+  assert.equal(explicitReasoning.thinkingLevelMap?.off, "none");
+});

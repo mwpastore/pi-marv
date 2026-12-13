@@ -5,7 +5,9 @@ export type MarvModel = Model<"openai-completions">;
 const efforts = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
 function thinkingLevels(value: unknown): ThinkingLevelMap | undefined {
-  if (!Array.isArray(value) || !efforts.some(level => value.includes(level))) return;
+  if (!Array.isArray(value)) return;
+  // marv rejects none-only sets, but don't turn one into Pi's standard effort menu.
+  if (!value.includes("none") && !efforts.some(level => value.includes(level))) return;
 
   // Omission would enable Pi's standard levels, including holes in sparse catalogs.
   const map: ThinkingLevelMap = {};
@@ -33,11 +35,14 @@ export function parseCatalog(payload: unknown, baseUrl: string): MarvModel[] {
   const models: MarvModel[] = [];
   const seen = new Set<string>();
   for (const entry of payload.data) {
-    if (!record(entry) || typeof entry.id !== "string" || !entry.id.trim() || seen.has(entry.id)) {
+    if (!record(entry)) throw new Error("Invalid marv model entry");
+    // Routes we can't use shouldn't invalidate the entire snapshot.
+    if (Array.isArray(entry.marv_dialects) && !entry.marv_dialects.includes("openai")) continue;
+    // Trimming a wire ID could silently select another route.
+    if (typeof entry.id !== "string" || !entry.id || entry.id !== entry.id.trim() || seen.has(entry.id)) {
       throw new Error("Invalid or duplicate marv model ID");
     }
     seen.add(entry.id);
-    if (Array.isArray(entry.marv_dialects) && !entry.marv_dialects.includes("openai")) continue;
 
     const caps = record(entry.marv_capabilities) ? entry.marv_capabilities : {};
     const levels = thinkingLevels(caps.thinking_levels);
