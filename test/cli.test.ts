@@ -92,10 +92,24 @@ test("cold discovery failure doesn't abort an unrelated Pi RPC session", async t
   catalog.status = 503;
   const state = await run(["--model", "fixture/other", "--mode", "rpc"], '{"type":"get_state"}\n');
   assert.ok(requests.includes("GET /v1/models"));
-  assert.match(state.stderr, /marv/i);
+  assert.match(state.stderr, /pi-marv: cannot prime the catalog: .*HTTP 503/);
   assert.doesNotMatch(state.stderr, /Failed to load extension|test-marv-key/);
   const messages = state.stdout.trim().split("\n").map(line => JSON.parse(line));
   assert.equal(messages.find(m => m.command === "get_state")?.data.model.provider, "fixture");
+});
+
+test("priming explains failures without printing URL values or credentials", async t => {
+  const { baseUrl, configure, run, requests } = await fixture(t);
+  await configure(`${baseUrl}?private=do-not-print`);
+  const invalid = await run(["--list-models", "marv"]);
+  assert.match(invalid.stderr, /pi-marv: cannot prime the catalog: .*base URL/);
+  assert.doesNotMatch(invalid.stderr, /do-not-print|test-marv-key/);
+  assert.deepEqual(requests, []);
+
+  await configure(baseUrl, "wrong-key");
+  const refused = await run(["--list-models", "marv"]);
+  assert.match(refused.stderr, /pi-marv: cannot prime the catalog: .*HTTP 401/);
+  assert.doesNotMatch(refused.stderr, /wrong-key/);
 });
 
 test("an SDK host can skip priming and refresh its own store after a failed request", async t => {
