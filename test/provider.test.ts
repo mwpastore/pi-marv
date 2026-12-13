@@ -90,6 +90,30 @@ test("invalid base URLs are rejected before any request", async t => {
   assert.equal(fetch.mock.callCount(), 0);
 });
 
+test("a successful catalog stays in memory when the store disappears and refresh fails", async t => {
+  const { provider, context, refresh } = fixture();
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ data: [{ id: "virtual/coder" }] }));
+  await refresh();
+  // Simulate the persisted store being lost; the in-memory catalog must survive a later failure.
+  context.stored = undefined;
+  fetch.mock.mockImplementation(async () => new Response("internal details", { status: 503 }));
+  await assert.rejects(refresh(), { message: "marv model discovery returned HTTP 503" });
+  assert.deepEqual(provider.getModels().map(m => m.id), ["virtual/coder"]);
+});
+
+test("switching base URL without a store does not carry the old catalog over", async t => {
+  const { provider, context, refresh } = fixture();
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ data: [{ id: "virtual/coder" }] }));
+  await refresh();
+  context.stored = undefined;
+  context.baseUrl = "https://other.example/v1";
+  fetch.mock.mockImplementation(async () => new Response("internal details", { status: 503 }));
+  await assert.rejects(refresh(), { message: "marv model discovery returned HTTP 503" });
+  assert.deepEqual(provider.getModels(), []);
+});
+
 test("discovery never follows redirects", async t => {
   const { context, refresh } = fixture();
   const paths: (string | undefined)[] = [];

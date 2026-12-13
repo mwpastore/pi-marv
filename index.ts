@@ -5,6 +5,9 @@ import { parseCatalog } from "./catalog.ts";
 
 const maxBytes = 5 * 1024 * 1024;
 
+// Only extension-authored diagnostics are safe to include in startup warnings.
+class DiscoveryError extends Error {}
+
 function apiRoot(value: string | undefined): string | undefined {
   if (!value || !URL.canParse(value)) return;
   const url = new URL(value);
@@ -13,12 +16,12 @@ function apiRoot(value: string | undefined): string | undefined {
 }
 
 async function readCatalog(response: Response): Promise<unknown> {
-  const tooLarge = new Error("marv model list exceeds 5 MiB");
+  const tooLarge = new DiscoveryError("marv model list exceeds 5 MiB");
   if (Number(response.headers.get("content-length")) > maxBytes) {
     await response.body?.cancel();
     throw tooLarge;
   }
-  if (!response.body) throw new Error("Empty marv model discovery response");
+  if (!response.body) throw new DiscoveryError("Empty marv model discovery response");
 
   // Content-Length can be absent or describe a compressed representation.
   const decoder = new TextDecoder();
@@ -33,15 +36,15 @@ async function readCatalog(response: Response): Promise<unknown> {
     return JSON.parse(text + decoder.decode());
   } catch {
     // SyntaxError messages can include response excerpts.
-    throw new Error("Invalid JSON from marv model discovery");
+    throw new DiscoveryError("Invalid JSON from marv model discovery");
   }
 }
 
 async function fetchModels({ baseUrl, credential, signal }: RefreshModelsContext) {
-  if (!baseUrl) throw new Error("Set providers.marv.baseUrl in models.json");
+  if (!baseUrl) throw new DiscoveryError("Set providers.marv.baseUrl in models.json");
   const root = apiRoot(baseUrl);
-  if (!root) throw new Error("Expected a marv HTTP(S) API base URL without credentials, query or fragment");
-  if (credential?.type !== "api_key" || !credential.key) throw new Error("Missing marv API key");
+  if (!root) throw new DiscoveryError("Expected a marv HTTP(S) API base URL without credentials, query or fragment");
+  if (credential?.type !== "api_key" || !credential.key) throw new DiscoveryError("Missing marv API key");
 
   const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
   try {
@@ -52,7 +55,7 @@ async function fetchModels({ baseUrl, credential, signal }: RefreshModelsContext
     });
     if (!response.ok) {
       await response.body?.cancel();
-      throw new Error(`marv model discovery returned HTTP ${response.status}`);
+      throw new DiscoveryError(`marv model discovery returned HTTP ${response.status}`);
     }
     return parseCatalog(await readCatalog(response), root);
   } catch (error) {
@@ -83,7 +86,12 @@ export function marvProvider() {
   const refresh = provider.refreshModels!;
   provider.refreshModels = context => {
     const root = apiRoot(context.baseUrl);
-    const stored = matchesGateway(context.stored, root) ? context.stored : { models: [] };
+    // Passing an empty snapshot clears Pi's live models. Losing the disk cache
+    // isn't a gateway change, so preserve a matching in-memory list on failure.
+    const mismatch = context.stored
+      ? !matchesGateway(context.stored, root)
+      : provider.getModels().some(model => !root || apiRoot(model.baseUrl) !== root);
+    const stored = mismatch ? { models: [] } : context.stored;
     return refresh({
       ...context,
       stored,
@@ -119,10 +127,14 @@ async function prime(provider: ReturnType<typeof marvProvider>) {
   // starting a network generation, and avoid resolving credentials on a cache hit.
   const options = { providers: [provider.id], signal };
   const cached = await runtime.refresh({ ...options, allowNetwork: false });
-  if (cached.aborted || cached.errors.has(provider.id)) throw new Error("marv cache lookup failed");
+  signal.throwIfAborted();
+  if (cached.aborted || cached.errors.has(provider.id)) throw new DiscoveryError("cache lookup failed");
   if (!needsCatalog) return;
   const result = await runtime.refresh(options);
-  if (result.aborted || result.errors.has(provider.id)) throw new Error("marv startup refresh failed");
+  signal.throwIfAborted();
+  if (result.aborted) throw new DiscoveryError("refresh cancelled");
+  const failure = result.errors.get(provider.id);
+  if (failure) throw failure;
 }
 
 export default async function (pi: ExtensionAPI) {
@@ -131,8 +143,11 @@ export default async function (pi: ExtensionAPI) {
   if (process.env.PI_OFFLINE !== undefined || process.env.PI_MARV_PRIME === "0") return;
   try {
     await prime(provider);
-  } catch {
+  } catch (error) {
     // Rejecting the factory discards the registration, even for unrelated sessions.
-    console.warn("pi-marv: cannot prime the catalog. Check providers.marv in models.json and retry with /model.");
+    const reason = error instanceof DiscoveryError ? error.message
+      : error instanceof Error && error.name === "TimeoutError" ? "timed out"
+      : "refresh failed";
+    console.warn(`pi-marv: cannot prime the catalog: ${reason}. Check providers.marv in models.json and retry with /model.`);
   }
 }
