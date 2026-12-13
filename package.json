@@ -1,0 +1,27 @@
+{
+  "name": "pi-marv",
+  "version": "0.1.0",
+  "description": "Discover marv models and their supported thinking levels in Pi",
+  "license": "Apache-2.0",
+  "type": "module",
+  "keywords": ["pi-package", "pi-extension", "marv"],
+  "files": ["index.ts", "catalog.ts"],
+  "pi": {
+    "extensions": ["./index.ts"]
+  },
+  "engines": { "node": ">=22.19.0" },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@types/node": "24.19.5",
+    "typescript": "6.0.3"
+  }
+}

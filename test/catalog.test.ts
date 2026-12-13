@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
+import { parseCatalog } from "../catalog.ts";
+
+const baseUrl = "https://marv.example/v1";
+
+function model(caps: unknown) {
+  const [first] = parseCatalog({ data: [{ id: "virtual/coder", marv_capabilities: caps }] }, baseUrl);
+  assert.ok(first);
+  return first;
+}
+
+test("sparse levels hide unsupported standard levels without losing max", () => {
+  const sparse = model({ reasoning: true, thinking_levels: ["low", "high", "max"] });
+  assert.deepEqual(getSupportedThinkingLevels(sparse), ["off", "low", "high", "max"]);
+  assert.equal(sparse.thinkingLevelMap?.off, undefined);
+  assert.equal(sparse.thinkingLevelMap?.max, "max");
+});
+
+test("none is explicit, unknown levels cannot extend Pi's vocabulary", () => {
+  const inferred = model({ thinking_levels: ["none", "xhigh", "future"] });
+  assert.deepEqual(getSupportedThinkingLevels(inferred), ["off", "xhigh"]);
+  assert.equal(inferred.thinkingLevelMap?.off, "none");
+  assert.equal(inferred.thinkingLevelMap?.xhigh, "xhigh");
+});
+
+test("explicit reasoning false wins; absent or unrecognized levels keep Pi defaults", () => {
+  const disabled = model({ reasoning: false, thinking_levels: ["low", "max"] });
+  assert.deepEqual(getSupportedThinkingLevels(disabled), ["off"]);
+  assert.deepEqual(getSupportedThinkingLevels(model(null)), ["off"]);
+  for (const levels of [undefined, null, [], ["future"], "max"]) {
+    const fallback = model({ reasoning: true, thinking_levels: levels });
+    assert.deepEqual(getSupportedThinkingLevels(fallback), ["off", "minimal", "low", "medium", "high"]);
+  }
+});
+
+test("uses marv capabilities, preserves route IDs and ignores non-OpenAI entries", () => {
+  const models = parseCatalog({
+    data: [
+      {
+        id: "virtual/reviewer:local-only", display_name: "Review", marv_status: "unhealthy",
+        capabilities: null, marv_dialects: ["openai", "anthropic"], max_input_tokens: 4000,
+        marv_capabilities: { vision: true, context_window: 8000, max_output_tokens: 2000 },
+      },
+      { id: "other", marv_dialects: ["anthropic"] },
+      { id: "minimal", max_input_tokens: 1024, max_tokens: 256 },
+    ],
+    models: [{ name: "classifier" }],
+  }, baseUrl);
+  assert.deepEqual(models.map(m => [m.id, m.name, m.input, m.contextWindow, m.maxTokens]), [
+    ["virtual/reviewer:local-only", "Review", ["text", "image"], 8000, 2000],
+    ["minimal", "minimal", ["text"], 1024, 256],
+  ]);
+  assert.equal(model({ context_window: 8192 }).maxTokens, 8192);
+});
+
+test("invalid and truncated catalogs don't replace a good snapshot", () => {
+  for (const bad of [null, {}, { data: [null] }, { data: [{ id: " " }] },
+    { data: [{ id: "x" }, { id: "x" }] }, { data: [], has_more: true }]) {
+    assert.throws(() => parseCatalog(bad, baseUrl), /marv/);
+  }
+  assert.deepEqual(parseCatalog({ data: [] }, baseUrl), []);
+});
