@@ -1,0 +1,50 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "pi-marv's Renovate config, read by the self-hosted Renovate in mwpastore/homelab (k8s/gitops/renovate/job/renovatejob.yaml): one RenovateJob per repository with requireConfig, so this file is what makes the repo scannable at all — nothing scans pi-marv until that job carries a discoveryFilter for mwpastore/pi-marv.",
+    "Two managers, both simple here: npm (package.json devDependencies + package-lock.json) and github-actions (the two SHA-pinned uses: lines in ci.yaml, kept digest-pinned by helpers:pinGitHubActionDigests and a `# vX.Y.Z` comment). No custom.regex: unlike marv, nothing in this repo pins a tool version in a script or workflow env.",
+    "Peer deps stay wildcard by design (decision: pi-marv declares `@earendil-works/pi-ai` and `pi-coding-agent` as `*` peers so it installs against whatever Pi release hosts it); the packageRules below switch off renovate's peerDependencies manager so that intent is not silently rewritten into ranges.",
+    "The two @earendil-works devDeps are exact-pinned at the Pi release this package targets (README: 'Target: Pi 1.10.0'), so they are grouped to move in ONE PR: they version in lockstep, and a half-moved pair would typecheck against one release and run on another. Everything else npm (types/node, typescript) rides the default weekly batching.",
+    "minimumReleaseAge 3 days on both the Pi SDK group and GitHub Actions: this PR's own CI runs the new bytes before anyone merges, but npm packages have no checksum DB guarantee against a yanked-compromised release and actions carry registry write on main — three days for a bad release to be noticed first. The npm datasource returns publish timestamps; the github-releases datasource behind the action digests returns release timestamps, so timestamp-required behaviour resolves for both.",
+    "Weekly, all of it: one top-level `on monday` (UTC) schedule covers both managers; assignees not reviewers because the Renovate PAT is mwpastore's and GitHub refuses a review request naming the PR's author."
+  ],
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard",
+    ":semanticCommits",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "enabledManagers": ["npm", "github-actions"],
+  "assignees": ["mwpastore"],
+  "schedule": ["on monday"],
+  "packageRules": [
+    {
+      "description": [
+        "The exact devDeps are the version this package is built and tested against; keep them exact. rangeStrategy replace-to-... is not needed — exact pins are Renovate's pin update type and bump one release at a time by default."
+      ],
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@earendil-works/pi-ai", "@earendil-works/pi-coding-agent"],
+      "groupName": "Pi SDK",
+      "minimumReleaseAge": "3 days",
+      "prBodyNotes": [
+        "Check the Pi release notes before merging: pi-marv targets one specific Pi release (README), and the extension API this code calls (ModelRuntime, createProvider, ExtensionAPI) is not covered by this repo's own test suite against other Pi versions."
+      ]
+    },
+    {
+      "description": [
+        "Peers are deliberately `*`: pi-marv installs into whatever Pi release hosts it, per the wildcard-peer decision on issue #1. Renovate's peerDependencies manager would rewrite them into ranges or copy devDep pins; leaving the manager off keeps the declaration as written. The devDep exact pins in package.json (npm manager) are the only version of the SDK Renovate moves."
+      ],
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["peerDependencies"],
+      "enabled": false
+    },
+    {
+      "description": [
+        "One PR a week for the two action digest bumps: highest churn in the repo, individually low risk, and each is verified by the same ci.yaml suite regardless of which PR it rides in. `uses-with` is included so a `version:`-style input added beside setup-node's node-version would ride the same group rather than spawn its own PR."
+      ],
+      "matchDepTypes": ["action", "uses-with"],
+      "groupName": "GitHub Actions",
+      "minimumReleaseAge": "3 days"
+    }
+  ]
+}
