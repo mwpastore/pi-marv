@@ -6,6 +6,7 @@
     "Peer deps stay wildcard by design (decision: pi-marv declares `@earendil-works/pi-ai` and `pi-coding-agent` as `*` peers so it installs against whatever Pi release hosts it); the packageRules below switch off renovate's peerDependencies manager so that intent is not silently rewritten into ranges.",
     "The two @earendil-works devDeps are exact-pinned at the Pi release this package targets (README: 'Target: Pi 1.10.0'), so they are grouped to move in ONE PR: they version in lockstep, and a half-moved pair would typecheck against one release and run on another. Everything else npm (types/node, typescript) rides the default weekly batching.",
     "minimumReleaseAge 3 days on both the Pi SDK group and GitHub Actions: this PR's own CI runs the new bytes before anyone merges, but npm packages have no checksum DB guarantee against a yanked-compromised release and actions carry registry write on main — three days for a bad release to be noticed first. The npm datasource returns publish timestamps; the github-releases datasource behind the action digests returns release timestamps, so timestamp-required behaviour resolves for both.",
+    "@types/node is capped below the next major: its majors track Node majors, and types describing APIs newer than the supported runtime (Pi SDK floor and engines >=22.19.0, CI matrix 22.19.0 + 24) would typecheck Node 25/26-only code that crashes on the floor. The cap is lifted only when engines/CI deliberately move, which happens when the Pi SDK raises its own floor — pi-marv's floor is inherited from Pi, not chosen independently.",
     "Weekly, all of it: one top-level `on monday` (UTC) schedule covers both managers; assignees not reviewers because the Renovate PAT is mwpastore's and GitHub refuses a review request naming the PR's author."
   ],
   "extends": [
@@ -28,6 +29,17 @@
       "minimumReleaseAge": "3 days",
       "prBodyNotes": [
         "Check the Pi release notes before merging: pi-marv targets one specific Pi release (README), and the extension API this code calls (ModelRuntime, createProvider, ExtensionAPI) is not covered by this repo's own test suite against other Pi versions."
+      ]
+    },
+    {
+      "description": [
+        "@types/node major bumps are deliberate, not automatic: patch/minor updates within the major still ride the default weekly batching via allowedVersions. When Pi raises its Node floor and engines/CI move with it, raise this cap in the same change. See PR #4 for the original v26 bump and why it was closed."
+      ],
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@types/node"],
+      "allowedVersions": "<25",
+      "prBodyNotes": [
+        "Only applies if this cap is ever raised: verify the new major matches the engines floor and CI matrix before merging."
       ]
     },
     {
