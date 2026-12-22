@@ -122,8 +122,8 @@ async function prime(provider: ReturnType<typeof marvProvider>) {
       if (context.allowNetwork) await provider.refreshModels!(context);
     },
   });
-  // Registration schedules its own offline refresh. Finish cache lookup before
-  // starting a network generation, and avoid resolving credentials on a cache hit.
+  // Registration schedules its own offline refresh; wait for an offline pass
+  // first so it doesn't supersede the online refresh generation started below.
   const options = { providers: [provider.id], signal };
   const cached = await runtime.refresh({ ...options, allowNetwork: false });
   signal.throwIfAborted();

@@ -19,7 +19,7 @@ async function fixture(t: TestContext) {
   t.after(() => rm(dir, { recursive: true, force: true }));
   const requests: string[] = [];
   const chats: { model: string; reasoning_effort: string }[] = [];
-  const catalog = { status: 200, data: [route] };
+  const catalog: { status: number; data: Record<string, unknown>[] } = { status: 200, data: [route] };
   const server = createServer(async (req, res) => {
     requests.push(`${req.method} ${req.url}`);
     if (req.headers.authorization !== "Bearer test-marv-key") return res.writeHead(401).end();
@@ -146,4 +146,24 @@ test("startup honors opt-out and offline mode, and re-reads the catalog on every
   await configure(baseUrl + "/other");
   await run(list);
   assert.deepEqual(requests, ["GET /v1/models", "GET /v1/models", "GET /v1/other/models"]);
+});
+
+test("warm online startup refreshes changed capabilities and keeps the last good snapshot on failure", async t => {
+  const { catalog, run } = await fixture(t);
+  const list = ["--list-models", "marv"];
+  catalog.data = [{ id: "virtual/medium", marv_capabilities: { context_window: 128_000 } }];
+  const initial = await run(list);
+  assert.match(initial.stdout, /marv\s+virtual\/medium\s+128K/);
+
+  catalog.data = [{ id: "virtual/medium", marv_capabilities: { context_window: 1_000_000 } }];
+  const updated = await run(list);
+  assert.match(updated.stdout, /marv\s+virtual\/medium\s+1M/);
+
+  catalog.status = 503;
+  const degraded = await run(list);
+  assert.match(degraded.stderr, /pi-marv: cannot prime the catalog: .*HTTP 503/);
+  assert.match(degraded.stdout, /marv\s+virtual\/medium\s+1M/);
+
+  const offline = await run(["--offline", ...list]);
+  assert.match(offline.stdout, /marv\s+virtual\/medium\s+1M/);
 });

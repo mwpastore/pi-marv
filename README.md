@@ -82,10 +82,12 @@ Anthropic `capabilities` field.
 Discovery uses `GET {baseUrl}/models` with a 10-second timeout. Responses over
 5 MiB or marked `has_more: true` are rejected rather than partially applied.
 
-Pi selects the startup model before its first online refresh. If there's no
-matching snapshot, pi-marv tries to populate the cache first, with a separate
-3-second budget. Failure leaves the provider registered. Retry with `/model`
-when the gateway is back. A successful empty list counts as a snapshot.
+Pi selects the startup model before its first online refresh. On every online
+startup, pi-marv tries to re-read the catalog first with a separate 3-second
+budget so server-side model renames and capability changes take effect right
+away. If the fetch fails or times out, the provider stays registered and Pi
+keeps the last successful snapshot. Retry with `/model` when the gateway is
+back.
 
 Set `PI_MARV_PRIME=0` to skip this startup step. In particular, SDK hosts
 with a custom model store should refresh their own runtime before selecting a
@@ -93,11 +95,9 @@ model: the extension factory only has access to Pi's default agent directory.
 `--offline` skips network discovery. Leave `PI_OFFLINE` unset for normal
 operation; Pi's model runtime checks presence, even when the value is `0`.
 
-Subsequent starts can use Pi's `models-store.json`. The TUI refreshes in the
-background and when you open `/model`. A failed refresh leaves the last good
-catalog available. `pi --offline --list-models marv` checks the saved snapshot
-without fetching. Changing the base URL invalidates that snapshot; after changing
-keys on the same gateway, refresh the catalog to reflect the new key's scope.
+`pi --offline --list-models marv` reads Pi's saved `models-store.json` without
+fetching. The TUI also refreshes in the background and when you open `/model`.
+Changing the base URL invalidates the saved snapshot.
 
 ## Development
 
