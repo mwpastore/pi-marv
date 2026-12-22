@@ -112,15 +112,14 @@ async function prime(provider: ReturnType<typeof marvProvider>) {
   // on-disk store is available here, not an embedded host's injected runtime.
   const signal = AbortSignal.timeout(3_000);
   const runtime = await ModelRuntime.create({ refreshOnCreate: false, signal });
-  let needsCatalog = false;
   runtime.registerNativeProvider({
     ...provider,
+    // Always fetch online: the gateway check in marvProvider can't tell whether
+    // the stored list outlived a server-side model rename, and pi only rewrites
+    // the store from a fresh catalog. Offline, or a gateway down at startup,
+    // fails the fetch; the store keeps the last successful catalog.
     async refreshModels(context) {
-      if (!context.allowNetwork) {
-        needsCatalog = !!context.baseUrl && !matchesGateway(context.stored, apiRoot(context.baseUrl));
-      } else if (needsCatalog) {
-        await provider.refreshModels!(context);
-      }
+      if (context.allowNetwork) await provider.refreshModels!(context);
     },
   });
   // Registration schedules its own offline refresh. Finish cache lookup before
@@ -129,7 +128,6 @@ async function prime(provider: ReturnType<typeof marvProvider>) {
   const cached = await runtime.refresh({ ...options, allowNetwork: false });
   signal.throwIfAborted();
   if (cached.aborted || cached.errors.has(provider.id)) throw new DiscoveryError("cache lookup failed");
-  if (!needsCatalog) return;
   const result = await runtime.refresh(options);
   signal.throwIfAborted();
   if (result.aborted) throw new DiscoveryError("refresh cancelled");

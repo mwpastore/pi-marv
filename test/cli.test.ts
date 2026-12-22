@@ -132,17 +132,18 @@ test("an SDK host can skip priming and refresh its own store after a failed requ
   assert.equal(modelRuntime.getModel("marv", route.id)?.thinkingLevelMap?.xhigh, "xhigh");
 });
 
-test("startup honors opt-out and offline mode, and primes a successful empty catalog only once", async t => {
+test("startup honors opt-out and offline mode, and re-reads the catalog on every online startup", async t => {
   const { catalog, run, requests, configure, baseUrl } = await fixture(t);
   const list = ["--list-models", "marv"];
   await run(list, "", { PI_MARV_PRIME: "0" });
   await run(list, "", { PI_OFFLINE: "0" });
   assert.deepEqual(requests, []);
   catalog.data = [];
+  // A cache hit still re-reads: the stored list can outlive a server-side rename.
   await run(list);
   await run(list);
-  assert.deepEqual(requests, ["GET /v1/models"]);
+  assert.deepEqual(requests, ["GET /v1/models", "GET /v1/models"]);
   await configure(baseUrl + "/other");
   await run(list);
-  assert.deepEqual(requests, ["GET /v1/models", "GET /v1/other/models"]);
+  assert.deepEqual(requests, ["GET /v1/models", "GET /v1/models", "GET /v1/other/models"]);
 });
