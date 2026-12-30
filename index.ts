@@ -64,12 +64,19 @@ async function fetchModels({ baseUrl, credential, signal }: RefreshModelsContext
   }
 }
 
+// Bump when the published catalog semantics change so upgrades discard snapshots
+// written by older builds instead of serving their stale limits.
+const catalogVersion = 1;
+
 // Pi keys the store by provider, not gateway. Empty snapshots have no model
 // from which to recover the endpoint, so record it alongside the list.
-type Snapshot = ModelsStoreEntry & { marvBaseUrl?: string };
+type Snapshot = ModelsStoreEntry & { marvBaseUrl?: string; marvCatalogVersion?: number };
 
 function matchesGateway(stored: Snapshot | undefined, root: string | undefined): boolean {
   if (!root || !stored) return false;
+  // A snapshot predating the version marker may carry obsolete limits; treat it
+  // as a mismatch so the next refresh rebuilds the catalog once.
+  if (stored.marvCatalogVersion !== catalogVersion) return false;
   return stored.models.length === 0
     ? stored.marvBaseUrl === root
     : stored.models.every(model => apiRoot(model.baseUrl) === root);
@@ -96,11 +103,15 @@ export function marvProvider() {
       ...context,
       stored,
       publish(publication) {
-        if (publication.persist?.models.length === 0) {
-          const persist: Snapshot = { ...publication.persist, marvBaseUrl: root };
-          return context.publish({ ...publication, persist });
-        }
-        return context.publish(publication);
+        if (!publication.persist) return context.publish(publication);
+        // Stamp every persisted snapshot with the version; empty snapshots also
+        // carry the endpoint since no model reveals it.
+        const persist: Snapshot = {
+          ...publication.persist,
+          marvCatalogVersion: catalogVersion,
+          ...(publication.persist.models.length === 0 ? { marvBaseUrl: root } : {}),
+        };
+        return context.publish({ ...publication, persist });
       },
     });
   };

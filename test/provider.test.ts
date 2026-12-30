@@ -114,6 +114,56 @@ test("switching base URL without a store does not carry the old catalog over", a
   assert.deepEqual(provider.getModels(), []);
 });
 
+test("a snapshot from an older build refreshes once, then a current-version match is kept", async t => {
+  const { provider, context, refresh } = fixture();
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ data: [{ id: "virtual/coder" }] }));
+  await refresh();
+  const saved = context.stored;
+  assert.ok(saved);
+  assert.equal((saved as { marvCatalogVersion?: number }).marvCatalogVersion, 1);
+
+  // A snapshot predating the version marker must be discarded, not served, and
+  // the empty mismatch sentinel must not be persisted over the stored snapshot.
+  const unversioned = { models: saved.models };
+  context.stored = unversioned;
+  fetch.mock.mockImplementation(async () => new Response("internal details", { status: 503 }));
+  await assert.rejects(refresh(), { message: "marv model discovery returned HTTP 503" });
+  assert.deepEqual(provider.getModels(), []);
+  assert.equal(context.stored, unversioned);
+
+  // A future version is stale too: same gateway, still a mismatch.
+  const future = { models: saved.models, marvCatalogVersion: 2 };
+  context.stored = future;
+  await assert.rejects(refresh(), { message: "marv model discovery returned HTTP 503" });
+  assert.deepEqual(provider.getModels(), []);
+  assert.equal(context.stored, future);
+
+  // An empty catalog is persisted with the version and the endpoint, and a
+  // later failed refresh against that gateway is a cache hit, not a mismatch.
+  fetch.mock.mockImplementation(async () => Response.json({ data: [] }));
+  await refresh();
+  const empty = context.stored as { models: unknown[]; marvBaseUrl?: string; marvCatalogVersion?: number };
+  assert.deepEqual(empty.models, []);
+  assert.equal(empty.marvCatalogVersion, 1);
+  assert.equal(empty.marvBaseUrl, "https://marv.example/v1");
+  fetch.mock.mockImplementation(async () => new Response("internal details", { status: 503 }));
+  await assert.rejects(refresh(), { message: "marv model discovery returned HTTP 503" });
+  assert.equal(context.stored, empty);
+
+  // The refreshed snapshot carries the current version and matches the gateway,
+  // so a later failed refresh keeps the catalog in place.
+  fetch.mock.mockImplementation(async () => Response.json({ data: [{ id: "virtual/coder" }] }));
+  await refresh();
+  const current = context.stored;
+  assert.ok(current);
+  assert.equal((current as { marvCatalogVersion?: number }).marvCatalogVersion, 1);
+  fetch.mock.mockImplementation(async () => new Response("internal details", { status: 503 }));
+  await assert.rejects(refresh(), { message: "marv model discovery returned HTTP 503" });
+  assert.deepEqual(provider.getModels().map(m => m.id), ["virtual/coder"]);
+  assert.equal(context.stored, current);
+});
+
 test("discovery never follows redirects", async t => {
   const { context, refresh } = fixture();
   const paths: (string | undefined)[] = [];

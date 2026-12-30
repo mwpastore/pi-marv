@@ -74,8 +74,10 @@ Anthropic `capabilities` field.
   assumed. Advertised effort levels describe accepted requests, not measured
   differences in model behavior.
 - Known context and output limits take precedence over Pi's defaults. Output is
-  capped at the context window. Prices are unknown, so Pi's zero cost estimates
-  are not a billing record. Use `modelOverrides` for local corrections.
+  capped at the context window. A model marv reports no output cap for inherits
+  the context window, and the 128k default window when context is unstated too.
+  Prices are unknown, so Pi's zero cost estimates are not a billing record. Use
+  `modelOverrides` for local corrections.
 
 ### Fetching, caching and failures
 
