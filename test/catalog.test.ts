@@ -55,6 +55,32 @@ test("uses marv capabilities, preserves route IDs and ignores non-OpenAI entries
   assert.equal(model({ context_window: 8192 }).maxTokens, 8192);
 });
 
+test("absent output cap falls back to the context window, never a fabricated ceiling", () => {
+  // Local vLLM/llama.cpp engines behind marv genuinely have no separate output cap.
+  for (const contextWindow of [8192, 262_144, 1_048_576]) {
+    const uncapped = model({ context_window: contextWindow });
+    assert.equal(uncapped.contextWindow, contextWindow);
+    assert.equal(uncapped.maxTokens, contextWindow);
+  }
+  // With no cap fields at all, both limits inherit the 128k default context window.
+  const unstated = model({});
+  assert.equal(unstated.contextWindow, 128_000);
+  assert.equal(unstated.maxTokens, 128_000);
+  // limit() rejects non-positive caps, so an invalid stated cap also falls back.
+  const invalid = model({ context_window: 262_144, max_output_tokens: 0 });
+  assert.equal(invalid.maxTokens, 262_144);
+});
+
+test("stated output cap is kept when below the context window", () => {
+  const capped = model({ context_window: 262_144, max_output_tokens: 147_456 });
+  assert.equal(capped.maxTokens, 147_456);
+});
+
+test("stated output cap above the context window clamps to the context window", () => {
+  const oversize = model({ context_window: 8000, max_output_tokens: 20_000 });
+  assert.equal(oversize.maxTokens, 8000);
+});
+
 test("invalid and truncated catalogs don't replace a good snapshot", () => {
   for (const bad of [null, {}, { data: [null] }, { data: [{ id: " " }] },
     { data: [{ id: "x" }, { id: "x" }] }, { data: [], has_more: true }]) {

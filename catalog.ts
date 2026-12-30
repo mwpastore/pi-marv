@@ -48,7 +48,12 @@ export function parseCatalog(payload: unknown, baseUrl: string): MarvModel[] {
     const levels = thinkingLevels(caps.thinking_levels);
     const reasoning = typeof caps.reasoning === "boolean" ? caps.reasoning : levels !== undefined;
     const contextWindow = limit(caps.context_window, caps.max_input_tokens, entry.max_input_tokens) ?? 128_000;
-    const output = limit(caps.max_output_tokens, entry.max_tokens) ?? 16_384;
+    // Fail-open: an unknown cap must not become the smallest plausible ceiling. When marv
+    // states no output limit, use the context window; an oversized max_tokens is either
+    // accepted or refused with information. Precedent: earendil-works/pi#6994, #7034,
+    // where Pi's llama provider removed its hardcoded 16384 cap and derived the output
+    // limit from the model's context window.
+    const output = limit(caps.max_output_tokens, entry.max_tokens) ?? contextWindow;
     models.push({
       type: "chat",
       provider: "marv",
